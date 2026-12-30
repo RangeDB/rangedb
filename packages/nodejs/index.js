@@ -31,6 +31,11 @@ export class RangeDBBuilder {
 
     /** @private @type {number}  */
     this.chunkSize = options.chunkSize ?? 1
+    if (!Number.isInteger(this.chunkSize) || this.chunkSize < 1) {
+      throw new RangeError(
+        `chunkSize must be a positive integer. Got ${this.chunkSize}`,
+      )
+    }
 
     /** @private @type {bigint} */
     this.lastKey = null
@@ -102,7 +107,7 @@ export class RangeDBBuilder {
    * Add record into database file
    *
    * @param {bigint | number} key
-   * @param {Buffer | string | object} value data to store
+   * @param {Buffer | ArrayBuffer | ArrayBufferView | string | number | boolean | object | null} value data to store
    *
    * @returns {Promise<void>}
    * @throws Error if record key are not in increasing orders
@@ -114,26 +119,32 @@ export class RangeDBBuilder {
       }
       key = BigInt(key)
     }
-    if (this.lastKey !== null && this.lastKey > key) {
+    if (this.lastKey !== null && this.lastKey >= key) {
       throw new Error(
         `Records must be added in increasing order. Current key ${key} is not bigger than previous key ${this.lastKey}`,
       )
     }
-    this.lastKey = key
 
     let buffer
-    if (Buffer.isBuffer(value)) {
-      buffer = value
-    } else if (typeof value === 'object' && value !== null) {
-      buffer = Buffer.from(JSON.stringify(value))
+    if (ArrayBuffer.isView(value)) {
+      buffer = Buffer.from(value.buffer, value.byteOffset, value.byteLength)
+    } else if (value instanceof ArrayBuffer) {
+      buffer = Buffer.from(value)
     } else if (typeof value === 'string') {
       buffer = Buffer.from(value)
+    } else {
+      const json = JSON.stringify(value)
+      if (json === undefined) {
+        throw new TypeError(`Unsupported value type: ${typeof value}`)
+      }
+      buffer = Buffer.from(json)
     }
 
     const recordLength = 8n + 4n + BigInt(buffer.byteLength)
     const record = Buffer.alloc(12)
     record.writeBigUint64LE(key, 0)
     record.writeUint32LE(buffer.byteLength, 8)
+    this.lastKey = key
 
     await this.write(record)
     await this.write(buffer)
@@ -211,8 +222,8 @@ export class RangeDBNode extends RangeDB {
     const length = Number(end - start) + 1
 
     const buffer = Buffer.alloc(length)
-    await this.handle.read(buffer, 0, length, start)
-    return buffer.buffer.slice()
+    const { bytesRead } = await this.handle.read(buffer, 0, length, start)
+    return buffer.buffer.slice(0, bytesRead)
   }
 
   /** Close database file.

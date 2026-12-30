@@ -29,6 +29,7 @@ export class RangeDBCloudflare extends RangeDB {
    */
   async readRange(start, end) {
     const length = Number(end - start) + 1
+    const expectedEtag = this.etag
 
     const object = await this.bucket.get(this.key, {
       range: {
@@ -43,12 +44,7 @@ export class RangeDBCloudflare extends RangeDB {
       )
     }
 
-    const { etag } = object
-    if (this.etag && this.etag !== etag) {
-      this.invalidate()
-      throw new Error('Database file has changed based on ETag.')
-    }
-    this.etag = etag
+    this.verifyEtag(expectedEtag, object.etag)
 
     return object.arrayBuffer()
   }

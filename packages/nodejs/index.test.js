@@ -1,10 +1,12 @@
 // ts-check
 
-import { equal, ok, rejects } from 'node:assert/strict'
+import { deepEqual, equal, ok, rejects, throws } from 'node:assert/strict'
+import { once } from 'node:events'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, it, mock } from 'node:test'
+import { afterEach, beforeEach, describe, it } from 'node:test'
 import { RangeDBBuilder, RangeDBNode, VERSION } from './index.js'
 
 describe('RangeDB', () => {
@@ -145,6 +147,11 @@ describe('RangeDB', () => {
       await rejects(() => builder.addRecord(10, 'record1'), {
         message: 'Records must be added in increasing order. Current key 10 is not bigger than previous key 20',
       })
+      await rejects(() => builder.addRecord(20, 'duplicate'), {
+        message:
+          'Records must be added in increasing order. Current key 20 is not bigger than previous key 20',
+      })
+      await builder.close()
     })
 
     it('should create readable database', async () => {
@@ -193,29 +200,183 @@ describe('RangeDB', () => {
         message: 'Key is bigger than MAX_SAFE_INTEGER. Use BigInt instead.',
       })
     })
+
+    it('should store binary and JSON values', async () => {
+      const filePath = join(tmpDir, 'values.rangedb')
+      const builder = new RangeDBBuilder(filePath)
+      const bytes = new Uint8Array([0, 104, 105, 0])
+      await builder.addRecord(1, bytes.subarray(1, 3))
+      await builder.addRecord(2, bytes.buffer.slice(1, 3))
+      await builder.addRecord(3, 42)
+      await builder.addRecord(4, false)
+      await builder.addRecord(5, null)
+      await builder.addRecord(6, { a: [1] })
+      await builder.close()
+
+      await using db = new RangeDBNode(filePath)
+      equal(await db.getString(1), 'hi')
+      equal(await db.getString(2), 'hi')
+      equal(await db.getJson(3), 42)
+      equal(await db.getJson(4), false)
+      equal(await db.getString(5), 'null')
+      deepEqual(await db.getJson(6), { a: [1] })
+    })
+
+    it('should accept lower key after a rejected value', async () => {
+      const filePath = join(tmpDir, 'rejected.rangedb')
+      const builder = new RangeDBBuilder(filePath)
+      await builder.addRecord(1, 'one')
+      await rejects(() => builder.addRecord(9, undefined), {
+        message: 'Unsupported value type: undefined',
+      })
+      await builder.addRecord(5, 'five')
+      await builder.close()
+
+      await using db = new RangeDBNode(filePath)
+      equal(await db.getString(5), 'five')
+      equal(await db.getString(9), null)
+    })
+
+    it('should reject invalid chunk size', () => {
+      for (const chunkSize of [0, -1, 1.5, NaN]) {
+        throws(() => new RangeDBBuilder('unused', { chunkSize }), RangeError)
+      }
+    })
   })
 
   describe('RangeDBNode', () => {
-    it('should open url', async () => {
-      const filePath = join(tmpDir, 'empty.rangedb')
-      const builder = new RangeDBBuilder(filePath)
-      await builder.init()
-      await builder.close()
+    describe('over HTTP', () => {
+      let server
+      let url
+      let requests
+      let file
+      let etag
+      let forcedStatus
 
-      const { buffer } = await readFile(filePath)
-      mock.method(global, 'fetch', (_url, { headers }) => {
-        const { range } = headers
-        const [_, start, end] = range.match(/bytes=(\d+)-(\d+)/)
-        return Promise.resolve({
-          headers: {
-            get: () => 'etag',
-          },
-          arrayBuffer: () => Promise.resolve(buffer.slice(start, end + 1)),
+      const buildFile = async (name, records) => {
+        const filePath = join(tmpDir, name)
+        const builder = new RangeDBBuilder(filePath, {
+          metadata: { name },
         })
+        for (const [key, value] of records) {
+          await builder.addRecord(key, value)
+        }
+        await builder.close()
+        return readFile(filePath)
+      }
+
+      beforeEach(async () => {
+        requests = []
+        etag = '"first"'
+        forcedStatus = null
+        file = await buildFile('http.rangedb', [
+          [1, 'one'],
+          [2, 'two'],
+          [3, 'three'],
+        ])
+        server = createServer((request, response) => {
+          requests.push(request.headers.range)
+          const [, start, end] = request.headers.range.match(/(\d+)-(\d+)/)
+          const status =
+            forcedStatus ?? (Number(start) < file.length ? 206 : 416)
+          response.writeHead(status, { etag })
+          response.end(file.subarray(Number(start), Number(end) + 1))
+        })
+        server.listen(0, '127.0.0.1')
+        await once(server, 'listening')
+        url = `http://127.0.0.1:${server.address().port}/http.rangedb`
       })
 
-      const db = new RangeDBNode('http://localhost/empty.rangedb')
-      equal(await db.getRaw(1n), null)
+      afterEach(async () => {
+        server.closeAllConnections()
+        server.close()
+        await once(server, 'close')
+      })
+
+      it('should read records and metadata', async () => {
+        const db = new RangeDBNode(url)
+        equal(await db.getString(2), 'two')
+        equal(await db.getString(4), null)
+        deepEqual(await db.getMetadata(), { name: 'http.rangedb' })
+      })
+
+      it('should reuse first read for index', async () => {
+        const db = new RangeDBNode(url)
+        equal(await db.getString(2), 'two')
+        equal(requests.length, 2)
+      })
+
+      it('should request index when first read does not cover it', async () => {
+        const db = new RangeDBNode(url, { firstReadSize: 60 })
+        equal(await db.getString(2), 'two')
+        equal(requests.length, 3)
+      })
+
+      it('should share index between concurrent reads', async () => {
+        const db = new RangeDBNode(url, { firstReadSize: 60 })
+        const values = await Promise.all([1, 2, 3].map((k) => db.getString(k)))
+        deepEqual(values, ['one', 'two', 'three'])
+        equal(requests.length, 5)
+      })
+
+      it('should recover after file changed', async () => {
+        const db = new RangeDBNode(url)
+        equal(await db.getString(2), 'two')
+        await db.getMetadata()
+
+        file = await buildFile('changed.rangedb', [[2, 'changed']])
+        etag = '"second"'
+        await rejects(() => db.getString(2), {
+          message: 'Database file has changed based on ETag.',
+        })
+        equal(await db.getString(2), 'changed')
+        deepEqual(await db.getMetadata(), { name: 'changed.rangedb' })
+      })
+
+      it('should reject every read in flight when file changed', async () => {
+        const db = new RangeDBNode(url)
+        await db.getString(1)
+        file = await buildFile('changed.rangedb', [[2, 'changed']])
+        etag = '"second"'
+        const results = await Promise.allSettled([
+          db.getString(1),
+          db.getString(2),
+        ])
+        deepEqual(
+          results.map(({ status }) => status),
+          ['rejected', 'rejected'],
+        )
+        equal(await db.getString(2), 'changed')
+      })
+
+      it('should recover after file shrunk', async () => {
+        const db = new RangeDBNode(url)
+        await db.getString(3)
+        file = await buildFile('s', [])
+        etag = '"second"'
+        await rejects(() => db.getString(3), {
+          message: 'Range request failed. Expected status 206 got 416',
+        })
+        equal(await db.getString(3), null)
+      })
+
+      for (const status of [200, 404]) {
+        it(`should fail on status ${status}`, async () => {
+          forcedStatus = status
+          const db = new RangeDBNode(url)
+          await rejects(() => db.getString(1), {
+            message: `Range request failed. Expected status 206 got ${status}`,
+          })
+        })
+      }
+
+      it('should load index again after a failure', async () => {
+        const db = new RangeDBNode(url)
+        forcedStatus = 500
+        await rejects(() => db.getString(1))
+        forcedStatus = null
+        equal(await db.getString(1), 'one')
+      })
     })
 
     it('should throw error if file does not exist', async () => {

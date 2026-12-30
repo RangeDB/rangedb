@@ -22,12 +22,16 @@
     "test": "node --experimental-test-coverage --test-coverage-include=*.js --test",
     "test:watch": "node --test --watch"
   },
+  "files": [
+    "index.js",
+    "dist/index.d.ts"
+  ],
   "publishConfig": {
     "access": "public",
     "provenance": true
   },
   "dependencies": {
-    "@rangedb/js": "*"
+    "@rangedb/js": "^1.1.0"
   },
   "devDependencies": {
     "@types/node": "^25.3.3"
