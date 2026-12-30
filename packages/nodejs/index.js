@@ -1,7 +1,13 @@
 // @ts-check
 
 import { open } from 'node:fs/promises'
-import { RangeDB } from '@rangedb/js'
+import { promisify } from 'node:util'
+import { gzip } from 'node:zlib'
+import { Compression, RangeDB } from '@rangedb/js'
+
+export { Compression } from '@rangedb/js'
+
+const gzipAsync = promisify(gzip)
 
 export const VERSION = 1
 
@@ -14,6 +20,10 @@ export const VERSION = 1
  * @property {number} [chunkSize]
  * Number of records in one chunk. How many records can share one entry in index.
  * More items in chunk smaller the index is but more is fetched for a single get query.
+ *
+ * @property {Compression} [compression]
+ * Compression.none (default) or Compression.gzip. Each chunk is compressed as a whole,
+ * so it only pays off with a bigger chunkSize.
  */
 
 export class RangeDBBuilder {
@@ -37,14 +47,26 @@ export class RangeDBBuilder {
       )
     }
 
+    /** @private @type {Compression} */
+    this.compression = options.compression ?? Compression.none
+    if (
+      this.compression !== Compression.none &&
+      this.compression !== Compression.gzip
+    ) {
+      throw new RangeError(`Unsupported compression. Got ${this.compression}`)
+    }
+
     /** @private @type {bigint} */
     this.lastKey = null
 
     /** @private @type {bigint[]} */
     this.index = []
 
-    /** @private @type {number} */
-    this.records = 0
+    /** @private @type {bigint} */
+    this.chunkKey = null
+
+    /** @private @type {Buffer[]} */
+    this.chunk = []
 
     /** @private @type {bigint} */
     this.offset = 0n
@@ -81,7 +103,7 @@ export class RangeDBBuilder {
     header.writeUInt32LE(0, 28) // index length
     header.writeBigUInt64LE(0n, 32) // data offset
     header.writeBigUInt64LE(0n, 40) // data length
-    header.writeUInt8(0, 48) // compression
+    header.writeUInt8(this.compression, 48) // compression
     header.writeUInt8(0, 49) // contentType
 
     await this.write(header)
@@ -146,30 +168,45 @@ export class RangeDBBuilder {
     const header = Buffer.alloc(12)
     header.writeBigUint64LE(key, 0)
     header.writeUint32LE(buffer.byteLength, 8)
+    const record = Buffer.concat([header, buffer])
     this.lastKey = key
 
-    this.queue = this.queue.then(() => this.writeRecord(key, header, buffer))
+    this.queue = this.queue.then(() => this.writeRecord(key, record))
     return this.queue
   }
 
   /**
    * @private
    * @param {bigint} key
-   * @param {Buffer} header
-   * @param {Buffer} value
+   * @param {Buffer} record
    * @returns {Promise<void>}
    */
-  async writeRecord(key, header, value) {
-    await this.write(header)
-    await this.write(value)
-
-    if (this.records % this.chunkSize === 0) {
-      this.index.push(key, this.offset)
+  async writeRecord(key, record) {
+    if (this.chunk.length === 0) {
+      this.chunkKey = key
     }
-    const recordLength = BigInt(header.byteLength + value.byteLength)
-    this.offset += recordLength
-    this.dataLength += recordLength
-    this.records++
+    this.chunk.push(record)
+
+    if (this.chunk.length === this.chunkSize) {
+      await this.writeChunk()
+    }
+  }
+
+  /**
+   * @private
+   * @returns {Promise<void>}
+   */
+  async writeChunk() {
+    let chunk = Buffer.concat(this.chunk)
+    if (this.compression === Compression.gzip) {
+      chunk = await gzipAsync(chunk)
+    }
+    await this.write(chunk)
+
+    this.index.push(this.chunkKey, this.offset)
+    this.offset += BigInt(chunk.byteLength)
+    this.dataLength += BigInt(chunk.byteLength)
+    this.chunk = []
   }
 
   /**
@@ -180,6 +217,9 @@ export class RangeDBBuilder {
   async close() {
     try {
       await this.queue
+      if (this.chunk.length > 0) {
+        await this.writeChunk()
+      }
     } catch (error) {
       await this.fileHandle?.close()
       throw error
