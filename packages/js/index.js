@@ -19,7 +19,6 @@
 export const Compression = Object.freeze({
   none: 0,
   gzip: 1,
-  brotli: 2,
 })
 
 /**
@@ -271,6 +270,24 @@ export class RangeDB {
   }
 
   /**
+   * @private
+   * @param {ArrayBuffer} buffer
+   * @returns {Promise<ArrayBuffer>}
+   */
+  static async gunzip(buffer) {
+    const stream = new Blob([buffer])
+      .stream()
+      .pipeThrough(new DecompressionStream('gzip'))
+    try {
+      return await new Response(stream).arrayBuffer()
+    } catch (cause) {
+      throw new Error('Failed to decompress chunk. Database file is damaged.', {
+        cause,
+      })
+    }
+  }
+
+  /**
    * Traverse chunk consisting of mulitple key/value pairs and returns value
    * for given key or null if not founded
    * @private
@@ -367,9 +384,9 @@ export class RangeDB {
       await this.indexPromise
     }
     const { dataOffset, dataLength, compression } = this.header
-    if (compression !== Compression.none) {
+    if (compression !== Compression.none && compression !== Compression.gzip) {
       throw new Error(
-        `Unsupported compression. Expected ${Compression.none} got ${compression}`,
+        `Unsupported compression. Expected ${Compression.none} or ${Compression.gzip} got ${compression}`,
       )
     }
     const range = RangeDB.binarySearch(key, this.index, dataOffset + dataLength)
@@ -377,9 +394,11 @@ export class RangeDB {
       return null
     }
     const { start, end } = range
-    const chunkBuffer = await this.readRange(start, end - 1n)
+    const buffer = await this.readRange(start, end - 1n)
+    const chunk =
+      compression === Compression.gzip ? await RangeDB.gunzip(buffer) : buffer
 
-    return RangeDB.findInChunk(key, chunkBuffer)
+    return RangeDB.findInChunk(key, chunk)
   }
 
   /**

@@ -19,6 +19,19 @@ await builder.close()
 
 Add records in ascending key order. The file is complete only after `close()`.
 
+## Compress a file
+
+```js
+import { Compression, RangeDBBuilder } from '@rangedb/nodejs'
+
+const builder = new RangeDBBuilder('./users.rangedb', {
+  chunkSize: 50,
+  compression: Compression.gzip,
+})
+```
+
+Records are compressed together in chunks, so use a `chunkSize` bigger than the default of 1. A lookup downloads one whole chunk. Clients detect compression automatically.
+
 ## Read a file
 
 ```js

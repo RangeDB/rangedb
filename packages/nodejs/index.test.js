@@ -8,7 +8,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, it } from 'node:test'
-import { RangeDBBuilder, RangeDBNode, VERSION } from './index.js'
+import { Compression, RangeDBBuilder, RangeDBNode, VERSION } from './index.js'
 
 describe('RangeDB', () => {
   let tmpDir
@@ -256,6 +256,98 @@ describe('RangeDB', () => {
       const builder = new RangeDBBuilder(join(tmpDir, 'missing', 'x.rangedb'))
       await rejects(() => builder.addRecord(1, 'one'), { code: 'ENOENT' })
       await rejects(() => builder.close(), { code: 'ENOENT' })
+    })
+
+    it('should read back gzip chunks', async () => {
+      for (const chunkSize of [1, 3, 10, 100]) {
+        const filePath = join(tmpDir, `gzip-${chunkSize}.rangedb`)
+        const builder = new RangeDBBuilder(filePath, {
+          chunkSize,
+          compression: Compression.gzip,
+          metadata: { name: 'test' },
+        })
+        for (let i = 0; i < 10; i++) {
+          await builder.addRecord(i * 2, `Record ${i}`)
+        }
+        await builder.close()
+
+        const db = new RangeDBNode(filePath)
+        const values = await Promise.all(
+          Array.from({ length: 10 }, (_, i) => db.getString(i * 2)),
+        )
+        deepEqual(
+          values,
+          Array.from({ length: 10 }, (_, i) => `Record ${i}`),
+        )
+        equal(await db.getString(5), null)
+        equal(await db.getString(100), null)
+        deepEqual(await db.getMetadata(), { name: 'test' })
+        equal((await db.getHeader()).compression, Compression.gzip)
+        await db.close()
+      }
+    })
+
+    it('should store the value from the time addRecord was called', async () => {
+      const filePath = join(tmpDir, 'reused.rangedb')
+      const builder = new RangeDBBuilder(filePath, { chunkSize: 3 })
+      const value = Buffer.alloc(1)
+      for (let i = 0; i < 3; i++) {
+        value[0] = i
+        await builder.addRecord(i, value)
+      }
+      await builder.close()
+
+      const db = new RangeDBNode(filePath)
+      for (let i = 0; i < 3; i++) {
+        deepEqual(new Uint8Array(await db.getRaw(i)), new Uint8Array([i]))
+      }
+      await db.close()
+    })
+
+    it('should reject a damaged gzip chunk', async () => {
+      const filePath = join(tmpDir, 'damaged.rangedb')
+      const builder = new RangeDBBuilder(filePath, {
+        compression: Compression.gzip,
+      })
+      await builder.addRecord(1, 'one')
+      await builder.addRecord(2, 'two')
+      await builder.close()
+
+      const db = new RangeDBNode(filePath)
+      const { dataOffset } = await db.getHeader()
+      const file = await readFile(filePath)
+      file.fill(0, Number(dataOffset), Number(dataOffset) + 10)
+      await writeFile(filePath, file)
+
+      await rejects(() => db.getString(1), {
+        message: 'Failed to decompress chunk. Database file is damaged.',
+      })
+      equal(await db.getString(2), 'two')
+      await db.close()
+    })
+
+    it('should make repetitive data smaller with gzip', async () => {
+      const sizes = []
+      for (const compression of [Compression.none, Compression.gzip]) {
+        const filePath = join(tmpDir, `size-${compression}.rangedb`)
+        const builder = new RangeDBBuilder(filePath, {
+          chunkSize: 50,
+          compression,
+        })
+        for (let i = 0; i < 200; i++) {
+          await builder.addRecord(i, { country: 'Slovakia', city: 'Bratislava' })
+        }
+        await builder.close()
+        sizes.push((await readFile(filePath)).byteLength)
+      }
+      ok(sizes[1] < sizes[0] / 4)
+    })
+
+    it('should reject unsupported compression', () => {
+      throws(
+        () => new RangeDBBuilder('x', { compression: 2 }),
+        { message: 'Unsupported compression. Got 2' },
+      )
     })
 
     it('should reject invalid chunk size', () => {

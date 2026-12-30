@@ -376,15 +376,15 @@ describe('RangeDB', () => {
       strictEqual(await db.getRaw(2n ** 53n + 1n), null)
     })
 
-    it('should reject compressed data', async () => {
+    it('should reject unsupported compression', async () => {
       const db = new RangeDB(URL)
       // @ts-expect-error
-      db.header = { dataOffset: 0n, dataLength: 100n, compression: 1 }
+      db.header = { dataOffset: 0n, dataLength: 100n, compression: 2 }
       // @ts-expect-error
       db.index = new BigUint64Array([100n, 0n])
 
       await rejects(() => db.getRaw(100n), {
-        message: 'Unsupported compression. Expected 0 got 1',
+        message: 'Unsupported compression. Expected 0 or 1 got 2',
       })
     })
 
