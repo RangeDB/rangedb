@@ -64,4 +64,27 @@ describe('RangeDBCloudflare', () => {
       message: 'Database file has changed based on ETag.',
     })
   })
+
+  it('should reset cache only when R2 rejects the range', async () => {
+    const cases = [
+      ['get: The requested range is not satisfiable (10039)', null],
+      ['get: We encountered an internal error. (10001)', 'old-etag'],
+      ['Network connection lost.', 'old-etag'],
+    ]
+    for (const [message, expectedEtag] of cases) {
+      const mockBucket = {
+        get: async () => {
+          throw new Error(message)
+        },
+      }
+      const db = new RangeDBCloudflare(mockBucket, 'test.rangedb')
+      // @ts-expect-error protected
+      db.etag = 'old-etag'
+
+      // @ts-expect-error protected
+      await rejects(() => db.readRange(100n, 119n), { message })
+      // @ts-expect-error protected
+      equal(db.etag, expectedEtag)
+    }
+  })
 })

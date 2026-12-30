@@ -2,7 +2,8 @@
 
 import { deepEqual, equal, ok, rejects, throws } from 'node:assert/strict'
 import { once } from 'node:events'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { readdirSync } from 'node:fs'
+import { mkdtemp, readFile, rm, truncate, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -237,6 +238,26 @@ describe('RangeDB', () => {
       equal(await db.getString(9), null)
     })
 
+    it('should keep records intact when addRecord is not awaited', async () => {
+      const filePath = join(tmpDir, 'parallel.rangedb')
+      const builder = new RangeDBBuilder(filePath, { chunkSize: 2 })
+      const values = ['a', 'bb', 'ccc', 'dddd', 'eeeee']
+      const pending = values.map((value, key) => builder.addRecord(key, value))
+      await builder.close()
+      await Promise.all(pending)
+
+      await using db = new RangeDBNode(filePath)
+      for (const [key, value] of values.entries()) {
+        equal(await db.getString(key), value)
+      }
+    })
+
+    it('should fail on close when a write failed', async () => {
+      const builder = new RangeDBBuilder(join(tmpDir, 'missing', 'x.rangedb'))
+      await rejects(() => builder.addRecord(1, 'one'), { code: 'ENOENT' })
+      await rejects(() => builder.close(), { code: 'ENOENT' })
+    })
+
     it('should reject invalid chunk size', () => {
       for (const chunkSize of [0, -1, 1.5, NaN]) {
         throws(() => new RangeDBBuilder('unused', { chunkSize }), RangeError)
@@ -427,6 +448,64 @@ describe('RangeDB', () => {
       ok(db.handle, 'Handle should be opened')
       await db.close()
       equal(db.handle, null, 'Handle should be closed')
+    })
+
+    it('should open file once for parallel reads', async () => {
+      const filePath = join(tmpDir, 'parallel-read.rangedb')
+      const builder = new RangeDBBuilder(filePath)
+      await builder.addRecord(1, 'one')
+      await builder.close()
+
+      const openFiles = readdirSync('/dev/fd').length
+      const db = new RangeDBNode(filePath)
+      const [metadata, value] = await Promise.all([
+        db.getMetadata(),
+        db.getString(1),
+      ])
+      equal(metadata, null)
+      equal(value, 'one')
+      await db.close()
+      equal(readdirSync('/dev/fd').length, openFiles)
+    })
+
+    it('should open file again after a failed open', async () => {
+      const filePath = join(tmpDir, 'late.rangedb')
+      const db = new RangeDBNode(filePath)
+      await rejects(() => db.getString(1), { code: 'ENOENT' })
+
+      const builder = new RangeDBBuilder(filePath)
+      await builder.addRecord(1, 'one')
+      await builder.close()
+      equal(await db.getString(1), 'one')
+      await db.close()
+    })
+
+    it('should reject an empty file', async () => {
+      const filePath = join(tmpDir, 'empty.rangedb')
+      await writeFile(filePath, '')
+      await using db = new RangeDBNode(filePath)
+      await rejects(() => db.getString(1), {
+        message: 'Database file is empty.',
+      })
+    })
+
+    it('should reject a file without a complete index', async () => {
+      const message =
+        'Incomplete database file. It was not closed by the builder or not fully copied.'
+      const filePath = join(tmpDir, 'incomplete.rangedb')
+      const builder = new RangeDBBuilder(filePath)
+      await builder.addRecord(1, 'one')
+      {
+        await using db = new RangeDBNode(filePath)
+        await rejects(() => db.getString(1), { message })
+      }
+      await builder.close()
+      const { byteLength } = await readFile(filePath)
+      await truncate(filePath, byteLength - 1)
+      {
+        await using db = new RangeDBNode(filePath)
+        await rejects(() => db.getString(1), { message })
+      }
     })
 
     it('should dispose handle', async () => {

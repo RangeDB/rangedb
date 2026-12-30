@@ -1,6 +1,8 @@
 {
   "name": "@rangedb/cloudflare",
   "version": "1.1.1",
+  "description": "RangeDB client for Cloudflare Workers and R2",
+  "license": "MIT",
   "type": "module",
   "repository": {
     "url": "git+https://github.com/RangeDB/rangedb.git"
@@ -31,7 +33,6 @@
     "@rangedb/js": "^1.1.1"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4.20260307.1",
-    "@types/node": "^25.3.3"
+    "@cloudflare/workers-types": "^4.20260307.1"
   }
 }

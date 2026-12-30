@@ -57,6 +57,9 @@ export class RangeDBBuilder {
 
     /** @private @type {any} */
     this.metadata = options.metadata
+
+    /** @private @type {Promise<void>} */
+    this.queue = Promise.resolve()
   }
 
   /**
@@ -140,18 +143,30 @@ export class RangeDBBuilder {
       buffer = Buffer.from(json)
     }
 
-    const recordLength = 8n + 4n + BigInt(buffer.byteLength)
-    const record = Buffer.alloc(12)
-    record.writeBigUint64LE(key, 0)
-    record.writeUint32LE(buffer.byteLength, 8)
+    const header = Buffer.alloc(12)
+    header.writeBigUint64LE(key, 0)
+    header.writeUint32LE(buffer.byteLength, 8)
     this.lastKey = key
 
-    await this.write(record)
-    await this.write(buffer)
+    this.queue = this.queue.then(() => this.writeRecord(key, header, buffer))
+    return this.queue
+  }
+
+  /**
+   * @private
+   * @param {bigint} key
+   * @param {Buffer} header
+   * @param {Buffer} value
+   * @returns {Promise<void>}
+   */
+  async writeRecord(key, header, value) {
+    await this.write(header)
+    await this.write(value)
 
     if (this.records % this.chunkSize === 0) {
       this.index.push(key, this.offset)
     }
+    const recordLength = BigInt(header.byteLength + value.byteLength)
     this.offset += recordLength
     this.dataLength += recordLength
     this.records++
@@ -163,6 +178,13 @@ export class RangeDBBuilder {
    * @returns {Promise<void>}
    */
   async close() {
+    try {
+      await this.queue
+    } catch (error) {
+      await this.fileHandle?.close()
+      throw error
+    }
+
     const indexPairs = this.index.length / 2
     const indexDataByteLength = this.index.length * 8
     // 1(type) + 4(count) + 3(padding)+data
@@ -199,6 +221,9 @@ export class RangeDBNode extends RangeDB {
    */
   constructor(urlOrPath, options = {}) {
     super(urlOrPath, options)
+
+    /** @private @type {Promise<import('node:fs/promises').FileHandle> | null} */
+    this.handle = null
   }
 
   /**
@@ -215,14 +240,16 @@ export class RangeDBNode extends RangeDB {
     if (url.startsWith('http://') || url.startsWith('https://')) {
       return super.readRange(start, end)
     }
-    if (!this.handle) {
-      this.handle = await open(url, 'r')
-    }
+    this.handle ??= open(url, 'r').catch((error) => {
+      this.handle = null
+      throw error
+    })
+    const handle = await this.handle
 
     const length = Number(end - start) + 1
 
     const buffer = Buffer.alloc(length)
-    const { bytesRead } = await this.handle.read(buffer, 0, length, start)
+    const { bytesRead } = await handle.read(buffer, 0, length, start)
     return buffer.buffer.slice(0, bytesRead)
   }
 
@@ -231,10 +258,9 @@ export class RangeDBNode extends RangeDB {
    * @returns {Promise<void>}
    */
   async close() {
-    if (this.handle) {
-      await this.handle.close()
-      this.handle = null
-    }
+    const handle = await this.handle
+    this.handle = null
+    await handle?.close()
   }
 
   async [Symbol.asyncDispose]() {
