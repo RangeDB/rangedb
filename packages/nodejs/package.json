@@ -1,6 +1,6 @@
 {
   "name": "@rangedb/nodejs",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "Build and read RangeDB files in Node.js",
   "license": "MIT",
   "type": "module",
@@ -33,7 +33,7 @@
     "provenance": true
   },
   "dependencies": {
-    "@rangedb/js": "^1.1.1"
+    "@rangedb/js": "^1.1.2"
   },
   "devDependencies": {
     "@types/node": "^25.3.3"
