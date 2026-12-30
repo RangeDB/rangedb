@@ -1,6 +1,6 @@
 {
   "name": "@rangedb/js",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "description": "JavaScript client for RangeDB, a read-only key/value database for S3-like hosting",
   "license": "MIT",
   "type": "module",
