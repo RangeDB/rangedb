@@ -3,7 +3,7 @@
   "version": "1.1.0",
   "type": "module",
   "repository": {
-    "url": "https://github.com/RangeDB/rangedb"
+    "url": "git+https://github.com/RangeDB/rangedb.git"
   },
   "main": "./index.js",
   "types": "./dist/index.d.ts",
@@ -28,7 +28,7 @@
     "provenance": true
   },
   "dependencies": {
-    "@rangedb/js": "*"
+    "@rangedb/js": "^1.1.0"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20260307.1",

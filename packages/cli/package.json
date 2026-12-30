@@ -3,11 +3,11 @@
   "version": "1.2.0",
   "type": "module",
   "repository": {
-    "url": "https://github.com/RangeDB/rangedb"
+    "url": "git+https://github.com/RangeDB/rangedb.git"
   },
   "main": "./index.js",
   "bin": {
-    "rangedb": "./index.js"
+    "rangedb": "index.js"
   },
   "engines": {
     "node": "^22.0.0 || >=23.6.0"
@@ -17,12 +17,15 @@
     "test": "node --experimental-test-coverage --test-coverage-include=*.js --test",
     "test:watch": "node --test --watch"
   },
+  "files": [
+    "index.js"
+  ],
   "publishConfig": {
     "access": "public",
     "provenance": true
   },
   "dependencies": {
-    "@rangedb/nodejs": "*",
+    "@rangedb/nodejs": "^1.2.0",
     "cac": "^7.0.0"
   },
   "devDependencies": {

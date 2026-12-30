@@ -14,6 +14,7 @@ const URL = 'https://rangedb.com/test.rangedb'
 const mockFetch = (arrayBuffer, etag = 'etag') =>
   mock.method(global, 'fetch', () =>
     Promise.resolve({
+      status: 206,
       headers: {
         get: () => etag,
       },
@@ -341,11 +342,13 @@ describe('RangeDB', () => {
         callCount++
         if (callCount === 1) {
           return Promise.resolve({
+            status: 206,
             headers: { get: () => 'etag' },
             arrayBuffer: () => Promise.resolve(index.buffer),
           })
         } else {
           return Promise.resolve({
+            status: 206,
             headers: { get: () => 'etag' },
             arrayBuffer: () => Promise.resolve(chunk.buffer),
           })

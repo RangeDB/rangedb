@@ -25,10 +25,12 @@ yarn add @rangedb/js
 
 #### Usage
 
+Replace the URL with your own hosted file. The server must support range requests. To create `cities.rangedb`, run `node packages/nodejs/examples/cities.js` from the repository root.
+
 ```js
 import { RangeDB } from '@rangedb/js'
 
-const db = RangeDB('https://rangedb.github.io/rangedb/cities.rangedb')
+const db = new RangeDB('https://example.com/cities.rangedb')
 const { name, country } = await db.getJson(127057)
 
 console.log(name, country) // Bratislava SK
@@ -48,9 +50,9 @@ yarn add @rangedb/nodejs
 #### Usage
 
 ```js
-import { RangeDB } from '@rangedb/nodejs'
+import { RangeDBNode } from '@rangedb/nodejs'
 
-const db = RangeDB('./cities.rangedb')
+const db = new RangeDBNode('./cities.rangedb')
 const { name, country } = await db.getJson(102344)
 
 console.log(name, country) // Bergen NO
@@ -70,9 +72,9 @@ yarn add @rangedb/cloudflare
 #### Usage
 
 ```js
-import { RangeDB } from '@rangedb/js'
+import { RangeDBCloudflare } from '@rangedb/cloudflare'
 
-const db = RangeDB(env.MY_BUCKET, 'cities.rangedb')
+const db = new RangeDBCloudflare(env.MY_BUCKET, 'cities.rangedb')
 const { name, country } = await db.getJson(28550)
 
 console.log(name, country) // Prague CZ

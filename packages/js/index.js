@@ -80,16 +80,46 @@ export class RangeDB {
 
     /** @private @type {number}  */
     this.firstReadSize = options.firstReadSize ?? 64 * 1024
+
+    /** @private @type {ArrayBuffer | null}  */
+    this.firstRead = null
+
+    /** @private @type {Promise<number> | null}  */
+    this.indexPromise = null
   }
 
   /**
-   * Invalidate header and index.
+   * Invalidate everything cached from the database file.
    *
    * @returns {void}
    */
   invalidate() {
     this.header = null
     this.index = null
+    this.metadata = null
+    this.etag = null
+    this.firstRead = null
+  }
+
+  /**
+   * @protected
+   * @param {string | null} expected
+   * @param {string | null} etag
+   * @returns {void}
+   */
+  verifyEtag(expected, etag) {
+    if (!expected) {
+      this.etag = etag
+      return
+    }
+    const isCurrent = this.etag === expected
+    if (isCurrent && etag === expected) {
+      return
+    }
+    if (isCurrent) {
+      this.invalidate()
+    }
+    throw new Error('Database file has changed based on ETag.')
   }
 
   /**
@@ -101,20 +131,40 @@ export class RangeDB {
    * @returns {Promise<ArrayBuffer>}
    */
   async readRange(start, end) {
-    const { headers, arrayBuffer } = await fetch(this.url, {
+    const expectedEtag = this.etag
+    const response = await fetch(this.url, {
       headers: {
         range: `bytes=${start}-${end}`,
       },
     })
 
-    const etag = headers.get('etag')
-    if (this.etag && this.etag !== etag) {
-      this.invalidate()
-      throw new Error('Database file has changed based on ETag.')
+    if (response.status !== 206) {
+      await response.body?.cancel()
+      if (response.status === 416) {
+        this.invalidate()
+      }
+      throw new Error(
+        `Range request failed. Expected status 206 got ${response.status}`,
+      )
     }
-    this.etag = etag
+    const buffer = await response.arrayBuffer()
+    this.verifyEtag(expectedEtag, response.headers.get('etag'))
 
-    return arrayBuffer()
+    return buffer
+  }
+
+  /**
+   * @private
+   * @param {bigint} offset
+   * @param {number} length
+   * @returns {Promise<ArrayBuffer>}
+   */
+  async readSection(offset, length) {
+    const end = offset + BigInt(length)
+    if (this.firstRead && end <= BigInt(this.firstRead.byteLength)) {
+      return this.firstRead.slice(Number(offset), Number(end))
+    }
+    return this.readRange(offset, end - 1n)
   }
 
   /**
@@ -164,6 +214,7 @@ export class RangeDB {
       compression,
       contentType,
     }
+    this.firstRead = buffer
     return this.header
   }
 
@@ -180,10 +231,7 @@ export class RangeDB {
 
     const { indexLength, indexOffset } = await this.getHeader()
 
-    const buffer = await this.readRange(
-      indexOffset,
-      indexOffset + BigInt(indexLength) - 1n,
-    )
+    const buffer = await this.readSection(indexOffset, indexLength)
     const view = new DataView(buffer)
 
     const indexType = view.getUint8(0)
@@ -207,10 +255,7 @@ export class RangeDB {
     }
 
     const { metadataOffset, metadataLength } = await this.getHeader()
-    const buffer = await this.readRange(
-      metadataOffset,
-      metadataOffset + BigInt(metadataLength) - 1n,
-    )
+    const buffer = await this.readSection(metadataOffset, metadataLength)
     const text = new TextDecoder().decode(buffer)
     this.metadata = JSON.parse(text)
     return this.metadata
@@ -302,7 +347,10 @@ export class RangeDB {
       key = BigInt(key)
     }
     if (!this.index) {
-      await this.getIndex()
+      this.indexPromise ??= this.getIndex().finally(() => {
+        this.indexPromise = null
+      })
+      await this.indexPromise
     }
     const { dataOffset, dataLength } = this.header
     const range = RangeDB.binarySearch(key, this.index, dataOffset + dataLength)

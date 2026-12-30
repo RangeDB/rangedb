@@ -29,8 +29,18 @@ cli
 cli.version(pkg.version)
 cli.help()
 
-cli.parse()
+try {
+    cli.parse()
+} catch (error) {
+    console.error(error.message)
+    process.exit(1)
+}
 
-if (!cli.matchedCommand) {
+const { help, version } = cli.options
+if (!cli.matchedCommand && !help && !version) {
+    if (cli.args.length > 0) {
+        console.error(`Unknown command: ${cli.args[0]}`)
+        process.exitCode = 1
+    }
     cli.outputHelp()
 }
