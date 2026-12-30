@@ -2,6 +2,8 @@
 
 import { RangeDB } from '@rangedb/js'
 
+const R2_INVALID_RANGE = '(10039)'
+
 export class RangeDBCloudflare extends RangeDB {
   /**
    * Initialize database by providing Cloudflare R2 bucket and file name.
@@ -31,12 +33,20 @@ export class RangeDBCloudflare extends RangeDB {
     const length = Number(end - start) + 1
     const expectedEtag = this.etag
 
-    const object = await this.bucket.get(this.key, {
-      range: {
-        offset: Number(start),
-        length: length,
-      },
-    })
+    let object
+    try {
+      object = await this.bucket.get(this.key, {
+        range: {
+          offset: Number(start),
+          length: length,
+        },
+      })
+    } catch (error) {
+      if (error.message.endsWith(R2_INVALID_RANGE)) {
+        this.invalidate()
+      }
+      throw error
+    }
 
     if (object === null) {
       throw new Error(

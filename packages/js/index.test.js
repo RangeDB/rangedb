@@ -167,7 +167,7 @@ describe('RangeDB', () => {
       // @ts-expect-error
       db.header = {
         indexOffset: 200n,
-        indexLength: 100,
+        indexLength: 2,
       }
       const { buffer } = new Uint8Array(2)
       mockFetch(buffer)
@@ -186,7 +186,7 @@ describe('RangeDB', () => {
       // @ts-expect-error
       db.header = {
         indexOffset: 200n,
-        indexLength: 100,
+        indexLength: 40,
       }
       // biome-ignore format: easier to read
       const { buffer } = new Uint8Array([
@@ -281,6 +281,7 @@ describe('RangeDB', () => {
       db.header = {
         dataOffset: 1000n,
         dataLength: 100n,
+        compression: 0,
       }
       // @ts-expect-error
       db.index = new BigUint64Array([100n, 1000n, 200n, 1100n])
@@ -295,6 +296,7 @@ describe('RangeDB', () => {
       db.header = {
         dataOffset: 1000n,
         dataLength: 100n,
+        compression: 0,
       }
       // @ts-expect-error
       db.index = new BigUint64Array([100n, 1000n, 200n, 1100n])
@@ -318,8 +320,9 @@ describe('RangeDB', () => {
       db.header = {
         dataOffset: 1000n,
         dataLength: 100n,
+        compression: 0,
         indexOffset: 200n,
-        indexLength: 100,
+        indexLength: 24,
       }
       // biome-ignore format: easier to read
       const index = new Uint8Array([
@@ -359,12 +362,39 @@ describe('RangeDB', () => {
       deepStrictEqual(result, new Uint8Array([42]).buffer)
     })
 
+    it('should reject number above MAX_SAFE_INTEGER', async () => {
+      const db = new RangeDB(URL)
+      // @ts-expect-error
+      db.header = { dataOffset: 0n, dataLength: 100n, compression: 0 }
+      // @ts-expect-error
+      db.index = new BigUint64Array([2n ** 60n, 0n])
+
+      await rejects(() => db.getRaw(Number.MAX_SAFE_INTEGER + 1), {
+        message: 'Key is bigger than MAX_SAFE_INTEGER. Use BigInt instead.',
+      })
+      strictEqual(await db.getRaw(Number.MAX_SAFE_INTEGER), null)
+      strictEqual(await db.getRaw(2n ** 53n + 1n), null)
+    })
+
+    it('should reject compressed data', async () => {
+      const db = new RangeDB(URL)
+      // @ts-expect-error
+      db.header = { dataOffset: 0n, dataLength: 100n, compression: 1 }
+      // @ts-expect-error
+      db.index = new BigUint64Array([100n, 0n])
+
+      await rejects(() => db.getRaw(100n), {
+        message: 'Unsupported compression. Expected 0 got 1',
+      })
+    })
+
     it('should accept number', async () => {
       const db = new RangeDB(URL)
       // @ts-expect-error
       db.header = {
         dataOffset: 1000n,
         dataLength: 100n,
+        compression: 0,
       }
       // @ts-expect-error
       db.index = new BigUint64Array([100n, 1000n, 200n, 1100n])

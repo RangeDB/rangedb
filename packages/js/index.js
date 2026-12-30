@@ -2,8 +2,9 @@
 
 /**
  * @typedef {Object} RangeDBOptions
- * @property {number} [firstReadSize] Specify how much should be read from the file on first call.
- * If known, it can be set to size of header + index. It will save an additional request.
+ * @property {number} [firstReadSize] Number of bytes read from the start of the file on first call.
+ * Defaults to 64 KB. Files that fit save one request, because the index is at the end of the file.
+ * Use 60, the header size, to download less from larger files.
  */
 
 /**
@@ -177,6 +178,9 @@ export class RangeDB {
       return this.header
     }
     const buffer = await this.readRange(0n, BigInt(this.firstReadSize) - 1n)
+    if (buffer.byteLength === 0) {
+      throw new Error('Database file is empty.')
+    }
     const view = new DataView(buffer)
 
     const magicNumber =
@@ -232,6 +236,11 @@ export class RangeDB {
     const { indexLength, indexOffset } = await this.getHeader()
 
     const buffer = await this.readSection(indexOffset, indexLength)
+    if (indexLength === 0 || buffer.byteLength < indexLength) {
+      throw new Error(
+        'Incomplete database file. It was not closed by the builder or not fully copied.',
+      )
+    }
     const view = new DataView(buffer)
 
     const indexType = view.getUint8(0)
@@ -344,6 +353,11 @@ export class RangeDB {
    */
   async getRaw(key) {
     if (typeof key === 'number') {
+      if (key > Number.MAX_SAFE_INTEGER) {
+        throw new Error(
+          'Key is bigger than MAX_SAFE_INTEGER. Use BigInt instead.',
+        )
+      }
       key = BigInt(key)
     }
     if (!this.index) {
@@ -352,7 +366,12 @@ export class RangeDB {
       })
       await this.indexPromise
     }
-    const { dataOffset, dataLength } = this.header
+    const { dataOffset, dataLength, compression } = this.header
+    if (compression !== Compression.none) {
+      throw new Error(
+        `Unsupported compression. Expected ${Compression.none} got ${compression}`,
+      )
+    }
     const range = RangeDB.binarySearch(key, this.index, dataOffset + dataLength)
     if (!range) {
       return null

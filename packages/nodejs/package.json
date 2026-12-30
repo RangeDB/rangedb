@@ -1,6 +1,8 @@
 {
   "name": "@rangedb/nodejs",
   "version": "1.2.1",
+  "description": "Build and read RangeDB files in Node.js",
+  "license": "MIT",
   "type": "module",
   "repository": {
     "url": "git+https://github.com/RangeDB/rangedb.git"
