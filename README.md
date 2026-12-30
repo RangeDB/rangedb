@@ -25,12 +25,12 @@ yarn add @rangedb/js
 
 #### Usage
 
-Replace the URL with your own hosted file. The server must support range requests. To create `cities.rangedb`, run `node packages/nodejs/examples/cities.js` from the repository root.
+This example reads a public demo file. To use your own file, host it on a server that supports range requests.
 
 ```js
 import { RangeDB } from '@rangedb/js'
 
-const db = new RangeDB('https://example.com/cities.rangedb')
+const db = new RangeDB('https://pub-e41cee1942e842089e7047c579c0071d.r2.dev/cities-gzip.rangedb')
 const { name, country } = await db.getJson(127057)
 
 console.log(name, country) // Bratislava SK
@@ -60,7 +60,7 @@ console.log(name, country) // Bergen NO
 
 ### Cloudflare
 
-For usage in Cloudflare worker. Cloudflare pricing model is perfect for RangeDB as reads are free. Only transfered data are charged.
+For usage in Cloudflare worker. [R2 pricing](https://developers.cloudflare.com/r2/pricing/) suits RangeDB well: transferred data is free, and reads are charged only above 10 million a month.
 
 #### Install
 
@@ -79,3 +79,15 @@ const { name, country } = await db.getJson(28550)
 
 console.log(name, country) // Prague CZ
 ```
+
+## Demo data
+
+[cities.rangedb](https://pub-e41cee1942e842089e7047c579c0071d.r2.dev/cities.rangedb) and [cities-gzip.rangedb](https://pub-e41cee1942e842089e7047c579c0071d.r2.dev/cities-gzip.rangedb) are built from [cities.json](https://github.com/lutangar/cities.json), based on [GeoNames](https://www.geonames.org) data, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) and converted to RangeDB.
+
+To test against the real bucket, run this in the `e2e` folder:
+
+```sh
+BUCKET_URL=https://pub-e41cee1942e842089e7047c579c0071d.r2.dev node --test r2.test.js
+```
+
+To include the Worker tests, start `npx wrangler dev` there first and add `WORKER_URL=http://localhost:8787`.
