@@ -1,6 +1,6 @@
 {
   "name": "@rangedb/cloudflare",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "type": "module",
   "repository": {
     "url": "git+https://github.com/RangeDB/rangedb.git"
@@ -28,7 +28,7 @@
     "provenance": true
   },
   "dependencies": {
-    "@rangedb/js": "^1.1.0"
+    "@rangedb/js": "^1.1.1"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20260307.1",

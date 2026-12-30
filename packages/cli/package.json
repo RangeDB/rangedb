@@ -1,6 +1,6 @@
 {
   "name": "@rangedb/cli",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "type": "module",
   "repository": {
     "url": "git+https://github.com/RangeDB/rangedb.git"
@@ -25,7 +25,7 @@
     "provenance": true
   },
   "dependencies": {
-    "@rangedb/nodejs": "^1.2.0",
+    "@rangedb/nodejs": "^1.2.1",
     "cac": "^7.0.0"
   },
   "devDependencies": {
