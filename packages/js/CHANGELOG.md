@@ -1,5 +1,11 @@
 # @rangedb/js
 
+## 1.2.0
+
+### Minor Changes
+
+- d7ae8ec: Add gzip compression. Build with `compression: Compression.gzip` and a bigger `chunkSize`; clients detect it automatically. Remove `Compression.brotli`, which was never supported.
+
 ## 1.1.2
 
 ### Patch Changes

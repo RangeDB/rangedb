@@ -1,5 +1,13 @@
 # @rangedb/cli
 
+## 1.2.3
+
+### Patch Changes
+
+- d7ae8ec: Add gzip compression. Build with `compression: Compression.gzip` and a bigger `chunkSize`; clients detect it automatically. Remove `Compression.brotli`, which was never supported.
+- Updated dependencies [d7ae8ec]
+  - @rangedb/nodejs@1.3.0
+
 ## 1.2.2
 
 ### Patch Changes
