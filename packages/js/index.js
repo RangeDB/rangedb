@@ -108,11 +108,18 @@ export class RangeDB {
    * @returns {void}
    */
   verifyEtag(expected, etag) {
-    if (expected && expected !== etag) {
-      this.invalidate()
-      throw new Error('Database file has changed based on ETag.')
+    if (!expected) {
+      this.etag = etag
+      return
     }
-    this.etag = etag
+    const isCurrent = this.etag === expected
+    if (isCurrent && etag === expected) {
+      return
+    }
+    if (isCurrent) {
+      this.invalidate()
+    }
+    throw new Error('Database file has changed based on ETag.')
   }
 
   /**
@@ -140,9 +147,10 @@ export class RangeDB {
         `Range request failed. Expected status 206 got ${response.status}`,
       )
     }
+    const buffer = await response.arrayBuffer()
     this.verifyEtag(expectedEtag, response.headers.get('etag'))
 
-    return response.arrayBuffer()
+    return buffer
   }
 
   /**

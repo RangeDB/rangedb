@@ -252,6 +252,7 @@ describe('RangeDB', () => {
       let file
       let etag
       let forcedStatus
+      let holdNext
 
       const buildFile = async (name, records) => {
         const filePath = join(tmpDir, name)
@@ -269,18 +270,27 @@ describe('RangeDB', () => {
         requests = []
         etag = '"first"'
         forcedStatus = null
+        holdNext = null
         file = await buildFile('http.rangedb', [
           [1, 'one'],
           [2, 'two'],
           [3, 'three'],
         ])
-        server = createServer((request, response) => {
+        server = createServer(async (request, response) => {
           requests.push(request.headers.range)
           const [, start, end] = request.headers.range.match(/(\d+)-(\d+)/)
           const status =
             forcedStatus ?? (Number(start) < file.length ? 206 : 416)
-          response.writeHead(status, { etag })
-          response.end(file.subarray(Number(start), Number(end) + 1))
+          const headers = { etag }
+          const body = file.subarray(Number(start), Number(end) + 1)
+          if (holdNext) {
+            const { received, release } = holdNext
+            holdNext = null
+            received.resolve()
+            await release.promise
+          }
+          response.writeHead(status, headers)
+          response.end(body)
         })
         server.listen(0, '127.0.0.1')
         await once(server, 'listening')
@@ -346,6 +356,26 @@ describe('RangeDB', () => {
           results.map(({ status }) => status),
           ['rejected', 'rejected'],
         )
+        equal(await db.getString(2), 'changed')
+      })
+
+      it('should recover when file changed while index was loading', async () => {
+        const db = new RangeDBNode(url, { firstReadSize: 60 })
+        await db.getHeader()
+        const release = Promise.withResolvers()
+        const received = Promise.withResolvers()
+        holdNext = { received, release }
+        const rejected = rejects(db.getString(2), {
+          message: 'Database file has changed based on ETag.',
+        })
+        await received.promise
+        file = await buildFile('changed.rangedb', [[2, 'changed']])
+        etag = '"second"'
+        await rejects(() => db.getMetadata(), {
+          message: 'Database file has changed based on ETag.',
+        })
+        release.resolve()
+        await rejected
         equal(await db.getString(2), 'changed')
       })
 

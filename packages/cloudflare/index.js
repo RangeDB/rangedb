@@ -44,8 +44,9 @@ export class RangeDBCloudflare extends RangeDB {
       )
     }
 
+    const buffer = await object.arrayBuffer()
     this.verifyEtag(expectedEtag, object.etag)
 
-    return object.arrayBuffer()
+    return buffer
   }
 }
