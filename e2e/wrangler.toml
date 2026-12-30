@@ -1,0 +1,8 @@
+name = "rangedb-e2e"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "rangedb-demo"
+remote = true
