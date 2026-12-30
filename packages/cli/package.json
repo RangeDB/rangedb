@@ -1,6 +1,6 @@
 {
   "name": "@rangedb/cli",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "Command line tool for inspecting RangeDB files",
   "license": "MIT",
   "type": "module",
@@ -27,7 +27,7 @@
     "provenance": true
   },
   "dependencies": {
-    "@rangedb/nodejs": "^1.2.1",
+    "@rangedb/nodejs": "^1.2.2",
     "cac": "^7.0.0"
   }
 }
